@@ -53,28 +53,6 @@ FEATURE_COLUMNS = (
 )
 
 
-def _to_float(value, name: str, issues: list) -> float:
-    """Empty/absent -> NaN silently (legitimately missing). Garbage -> NaN + issue."""
-    if value is None:
-        return NAN
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        v = float(value)
-    else:
-        s = str(value).strip()
-        if s == "":
-            return NAN
-        try:
-            v = float(s)
-        except ValueError:
-            issues.append(f"bad_numeric:{name}")
-            return NAN
-    if not math.isfinite(v):
-        if not math.isnan(v):
-            issues.append(f"bad_numeric:{name}")
-        return NAN
-    return v
-
-
 def _time_features(value, issues: list) -> dict:
     """Extract UTC hour and weekday from event_ts. Missing or invalid values become NaN."""
     out = {"utc_hour_of_day": NAN, "day_of_week": NAN}
@@ -158,6 +136,27 @@ def _ua_features(value, issues: list) -> dict:
     issues.append("unparsed_client_ua")
     return out
 
+
+def _to_float(value, name: str, issues: list) -> float:
+    """For numeric columns: Empty/absent -> NaN. Garbage -> NaN + issue."""
+    if value is None:
+        return NAN
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        v = float(value)
+    else:
+        s = str(value).strip()
+        if s == "":
+            return NAN
+        try:
+            v = float(s)
+        except ValueError:
+            issues.append(f"bad_numeric:{name}")
+            return NAN
+    if not math.isfinite(v):
+        if not math.isnan(v):
+            issues.append(f"bad_numeric:{name}")
+        return NAN
+    return v
 
 def _category_features(rec: dict, issues: list) -> dict:
     """One-hot encode categorical columns. Missing or unseen values become all zeros + an issue."""
