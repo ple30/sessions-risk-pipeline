@@ -1,7 +1,7 @@
 """EXPORATORY DATA ANALYSIS (EDA). Inspect the training data."
 
 Usage (from the repo root):
-    make eda
+    PYTHONPATH=src .venv/bin/python -m sessionrisk.eda
 """
 import json
 from pathlib import Path
