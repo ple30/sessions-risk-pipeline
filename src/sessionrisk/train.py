@@ -1,12 +1,10 @@
-"""Train the baseline model, evaluate it honestly, and save the artifact.
+"""Compare Logistic Regression and HistGradientBoostingClassifier using StratifiedGroupKFold on accounts.
+Use PR-AUC for evaluation and train the better model (Logistic Regression) on full data.
+Save the artifact in models/model.joblib and metadata in models/model_meta.json.
 
 Run:  make train      (or: PYTHONPATH=src .venv/bin/python -m sessionrisk.train)
-
-Evaluation choice: the stream file contains accounts that never appear in training, so
-the validation split must also hold out whole accounts. A random row split would let the
-model recognise accounts it has already seen and give an optimistic score.
-StratifiedGroupKFold keeps every account in one fold and balances the positive rate.
 """
+
 import json
 import platform
 import sys
@@ -93,14 +91,15 @@ def main() -> None:
         cv_results[name] = {"pr": pr}
         
 
-    # --- Final model on all data + artifact (HGBC) ----------------------------------
-    model = make_hgbc().fit(X, y)
-    lr_full = make_lr().fit(X, y)
-    report_features("HGBC", model, list(X.columns), X, y)
-    report_features("LR", lr_full, list(X.columns), X, y)
+    # Final model on all data + artifact 
+    hgbc = make_hgbc().fit(X, y)
+    lr_model = make_lr().fit(X, y)
+    report_features("HGBC", hgbc, list(X.columns), X, y)
+    report_features("LR", lr_model, list(X.columns), X, y)
 
     config.MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump(model, config.MODEL_PATH)
+    # Logistic regression is simpler and perform better than HGBC. So use it as the final model.
+    joblib.dump(lr_model, config.MODEL_PATH) 
 
     meta = {
         "trained_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
