@@ -11,7 +11,7 @@ import pandas as pd
 from sessionrisk.config import TRAIN_PATH
 
 
-def training_sensors(path: Path = TRAIN_PATH) -> list[str]:
+def get_sensor_names(path: Path = TRAIN_PATH) -> list[str]:
     """Sorted unique sensor names found in sensor_payload of the training data.
     Unparseable or non-dict payloads are skipped."""
     df = pd.read_csv(path, dtype=str, keep_default_na=False, usecols=["sensor_payload"])
@@ -26,5 +26,15 @@ def training_sensors(path: Path = TRAIN_PATH) -> list[str]:
     return sorted(names)
 
 
+CATEGORICAL_COLUMNS = ["connection_type", "os_family", "app_build_channel"]
+
+
+def get_categorical_values(path: Path = TRAIN_PATH) -> dict[str, list[str]]:
+    """Sorted unique values for each categorical column in the training data."""
+    df = pd.read_csv(path, dtype=str, keep_default_na=False, usecols=CATEGORICAL_COLUMNS)
+    return {col: sorted(df[col].str.strip().str.lower().unique().tolist()) for col in CATEGORICAL_COLUMNS}
+
+
 if __name__ == "__main__":
-    print(training_sensors())
+    print(get_sensor_names())
+    print(get_categorical_values())
