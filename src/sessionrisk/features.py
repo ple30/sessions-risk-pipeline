@@ -1,9 +1,9 @@
-"""FEATURE ENGINEERING: raw session features -> model features.
+"""FEATURE ENGINEERING: raw features -> model features.
 
 The same feature engineering functions are used for both training and the stream, so the two cannot 
 drift apart.
 
-Missing or invalid values become NaN in the model features. Report data issues
+Missing or invalid values become NaN in the model features. Report any data issues at the end.
 """
 import json
 import math
@@ -14,39 +14,43 @@ import pandas as pd
 
 NAN = float("nan")
 
-# Numeric columns used as-is. Deliberately left out:
-#   noise_a/b/c   - look like pure noise (TODO(you): confirm with a noise-control check)
-#   hour_of_day   - unrelated to event_ts in the training data, so not trusted as local time
+TIME_COLUMNS = ["utc_hour_of_day", "day_of_week"]
+
+# derived from: make eda (get_sensor_names() over sessions_train.csv)
+SENSOR_NAMES = ["accel", "baro", "grav", "gyro", "light", "mag", "prox", "rot"]
+SENSOR_COLUMNS = (
+    [f"sensor_{s}_mean" for s in SENSOR_NAMES]
+    + [f"sensor_{s}_var" for s in SENSOR_NAMES]
+    + [f"sensor_{s}_present" for s in SENSOR_NAMES]
+    + ["n_sensors", "sensor_mean_avg", "sensor_var_avg"]
+)
+
+PERMISSION_COLUMNS = ["n_permissions"]
+
+UA_PATTERN = re.compile(r"gcapp[^\d]*(\d+)\.(\d+)\.(\d+)", re.IGNORECASE)
+UA_COLUMNS = ["app_major", "app_minor", "app_patch"]
+
+# Numeric columns used as-is
 NUMERIC_COLUMNS = [
     "handshake_ms", "retry_count", "sensor_consistency", "session_duration_s",
     "scan_duration_ms", "visible_network_count", "battery_level",
     "storage_free_ratio", "ram_used_ratio", "process_count", "step_ratio",
+    "hour_of_day", "noise_a", "noise_b", "noise_c"
 ]
 
-# Fixed vocabularies (taken from the training data). An unseen value -> all zeros + an issue.
+# derived from: make eda (get_categorical_values() over sessions_train.csv). An unseen value -> all zeros + an issue.
 CATEGORIES = {
     "connection_type": ["wifi", "cellular", "ethernet", "unknown"],
     "os_family": ["os_a", "os_b", "os_c"],
     "app_build_channel": ["stable", "beta", "internal"],
 }
 
-TIME_COLUMNS = ["utc_hour_of_day", "day_of_week"]
-PERMISSION_COLUMNS = ["n_permissions"]
-UA_COLUMNS = ["app_major", "app_minor", "app_patch"]
-SENSOR_COLUMNS = ["n_sensors", "sensor_var_mean"]
 CATEGORY_COLUMNS = [f"{col}={val}" for col, vals in CATEGORIES.items() for val in vals]
 
 FEATURE_COLUMNS = (
-    NUMERIC_COLUMNS + TIME_COLUMNS + PERMISSION_COLUMNS
-    + UA_COLUMNS + SENSOR_COLUMNS + CATEGORY_COLUMNS
+    TIME_COLUMNS + SENSOR_COLUMNS + PERMISSION_COLUMNS
+    + UA_COLUMNS + NUMERIC_COLUMNS + CATEGORY_COLUMNS
 )
-
-# The client_ua string comes in three layouts; each carries the app version.
-UA_PATTERNS = [
-    re.compile(r"^gcapp-(\d+)\.(\d+)\.(\d+)-\w+ os_\w$", re.IGNORECASE),
-    re.compile(r"^GCApp/(\d+)\.(\d+)\.(\d+) \(os_\w; build=\w+\)$", re.IGNORECASE),
-    re.compile(r"^os_\w GCApp v(\d+)\.(\d+)\.(\d+) \[\w+\]$", re.IGNORECASE),
-]
 
 
 def _to_float(value, name: str, issues: list) -> float:
@@ -91,44 +95,72 @@ def _time_features(value, issues: list) -> dict:
     return out
 
 def _sensor_features(value, issues: list) -> dict:
+    """Parse sensor_payload JSON and extract features. Missing or invalid values become NaN."""
     out = {k: NAN for k in SENSOR_COLUMNS}
     try:
         payload = json.loads(value)
-    except (TypeError, ValueError):            # None, "", truncated JSON, ...
+    except (TypeError, ValueError):            # None, "", truncated JSON
         issues.append("bad_sensor_payload")
         return out
     if not isinstance(payload, dict):
         issues.append("bad_sensor_payload")
         return out
-    variances = []
-    for reading in payload.values():
-        if isinstance(reading, dict):
-            v = reading.get("var")
-            if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
-                variances.append(float(v))
+
+    # Payload parsed: initialise present flags (not present = 0.0, present = 1.0 later)
+    for s in SENSOR_NAMES:
+        out[f"sensor_{s}_present"] = 0.0
+
     out["n_sensors"] = float(len(payload))
+    means: list[float] = []
+    variances: list[float] = []
+
+    for name, reading in payload.items():
+        if not isinstance(reading, dict):
+            continue
+        if name in SENSOR_NAMES:
+            out[f"sensor_{name}_present"] = 1.0
+
+        m = reading.get("mean")
+        if isinstance(m, (int, float)) and not isinstance(m, bool) and math.isfinite(float(m)):
+            m = float(m)
+            if name in SENSOR_NAMES:
+                out[f"sensor_{name}_mean"] = m
+            means.append(m)
+
+        v = reading.get("var")
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v)):
+            v = float(v)
+            if name in SENSOR_NAMES:
+                out[f"sensor_{name}_var"] = v
+            variances.append(v)
+
+    if means:
+        out["sensor_mean_avg"] = sum(means) / len(means)
     if variances:
-        out["sensor_var_mean"] = sum(variances) / len(variances)
+        out["sensor_var_avg"] = sum(variances) / len(variances)
     return out
 
 def _permission_features(value) -> dict:
+    """Count the number of granted permissions. Missing or empty -> 0."""
     s = "" if value is None else str(value)
     return {"n_permissions": float(len([p for p in s.split(";") if p.strip()]))}
 
 
 def _ua_features(value, issues: list) -> dict:
+    """Parse client_ua string and extract app_major, app_minor, app_patch. 
+    Missing or invalid values become NaN."""
     out = {"app_major": NAN, "app_minor": NAN, "app_patch": NAN}
     s = "" if value is None else str(value).strip()
-    for pat in UA_PATTERNS:
-        m = pat.match(s)
-        if m:
-            out["app_major"], out["app_minor"], out["app_patch"] = (float(g) for g in m.groups())
-            return out
+    m = UA_PATTERN.search(s)
+    if m:
+        out["app_major"], out["app_minor"], out["app_patch"] = (float(g) for g in m.groups())
+        return out
     issues.append("unparsed_client_ua")
     return out
 
 
 def _category_features(rec: dict, issues: list) -> dict:
+    """One-hot encode categorical columns. Missing or unseen values become all zeros + an issue."""
     out = {}
     for col, vocab in CATEGORIES.items():
         raw = rec.get(col)
@@ -141,7 +173,8 @@ def _category_features(rec: dict, issues: list) -> dict:
 
 
 def featurize_row(rec: dict):
-    """Raw record (dict of strings) -> (features dict with every FEATURE_COLUMNS key, issues list)."""
+    """Convert a single row (dict of strings) -> (features dict with every FEATURE_COLUMNS key, issues list).
+    Used by both training and the stream, one row at a time"""
     issues: list = []
     feats: dict = {c: _to_float(rec.get(c), c, issues) for c in NUMERIC_COLUMNS}
     feats.update(_time_features(rec.get("event_ts"), issues))
