@@ -1,7 +1,7 @@
-"""Exploratory data analysis: derive vocabularies from the training data.
+"""EXPORATORY DATA ANALYSIS (EDA). Inspect the training data."
 
 Usage (from the repo root):
-    PYTHONPATH=src python -m sessionrisk.eda
+    make eda
 """
 import json
 from pathlib import Path
