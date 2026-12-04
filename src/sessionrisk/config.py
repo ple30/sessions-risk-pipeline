@@ -16,3 +16,5 @@ def _path(env_name: str, default: str) -> Path:
 
 TRAIN_PATH = _path("SESSIONRISK_TRAIN_PATH", "data/sessions_train.csv")
 STREAM_PATH = _path("SESSIONRISK_STREAM_PATH", "data/stream_sessions.csv")
+MODEL_PATH = _path("SESSIONRISK_MODEL_PATH", "models/model.joblib")
+META_PATH = _path("SESSIONRISK_META_PATH", "models/model_meta.json")
