@@ -2,14 +2,18 @@
 
 Trains a model to flag suspicious sessions and serves risk score for each session through a stream pipeline.
 
-**Python 3.12. Prerequisites: `make`, `curl`, internet access. Nothing else needs to be installed — `make setup` fetches its own Python.**
+**Python 3.12. Prerequisites: `make`, `curl`, internet access. Nothing else needs to be installed — `make setup` fetches its own Python. On Windows, run inside WSL.**
 
 ---
 
 ## How to run
 
 ```bash
-# 1. Create the virtualenv and install pinned dependencies
+# 1. Clone the repository and enter the directory
+git clone https://github.com/ple30/sessions-risk-pipeline.git
+cd sessions-risk-pipeline
+
+# 2. Create the virtualenv and install pinned dependencies 
 make setup
 
 # (Optional) Retrain from scratch — a trained model artifact is already committed
@@ -25,6 +29,7 @@ There are two ways to run the pipeline. Both read `stream_sessions.csv` and prod
 Scores sessions in a single process by reading the CSV directly. No server needed. Sufficient for this assignment only.
 
 ```bash
+# from this project repo root
 make stream
 # → output/scored_sessions.csv   
 # → output/rejected.jsonl        (unscoreable records with reason)
@@ -37,10 +42,10 @@ make stream
 A FastAPI service loads the model and exposes `POST /score`. A separate replay client reads the CSV and sends each record over HTTP. This is closer to how this would run in production when sessions arrive continuously as a stream instead of a CSV.
 
 ```bash
-# Terminal 1 — start the scoring service (stays running)
+# Terminal 1 — from this project repo root, start the scoring service (stays running)
 make serve
 
-# Terminal 2 — replay stream_sessions.csv through the service
+# Terminal 2 — from this project repo root, replay stream_sessions.csv through the service
 make replay
 # → output/scored_sessions.csv
 # → output/rejected.jsonl
