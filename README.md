@@ -22,7 +22,7 @@ There are two ways to run the pipeline. Both read `stream_sessions.csv` and prod
 
 **Option A — File worker** (`make stream`)
 
-Scores sessions in a single process by reading the CSV directly. No server needed.
+Scores sessions in a single process by reading the CSV directly. No server needed. Only sufficient for this assignment.
 
 ```bash
 make stream
