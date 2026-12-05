@@ -15,18 +15,16 @@ def score_features(X: pd.DataFrame, y: pd.Series) -> pd.Series:
 
     NaNs are imputed with the column median before scoring.
     """
-    scores = {}
+    rows = {}
     for col in FEATURE_COLUMNS:
         vals = X[col].fillna(X[col].median())
-        # Skip constant columns — average_precision_score is undefined there
         if vals.nunique() < 2:
-            scores[col] = float("nan")
+            rows[col] = float("nan")
             continue
-        scores[col] = max(
-            average_precision_score(y, vals),
-            average_precision_score(y, -vals),
-        )
-    return pd.Series(scores, name="pr_auc").sort_values(ascending=False)
+        pos = average_precision_score(y, vals)
+        neg = average_precision_score(y, -vals)
+        rows[col] = max(pos, neg)
+    return pd.Series(rows, name="pr_auc").sort_values(ascending=False)
 
 
 def run() -> pd.Series:

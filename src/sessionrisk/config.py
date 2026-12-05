@@ -18,3 +18,7 @@ TRAIN_PATH = _path("SESSIONRISK_TRAIN_PATH", "data/sessions_train.csv")
 STREAM_PATH = _path("SESSIONRISK_STREAM_PATH", "data/stream_sessions.csv")
 MODEL_PATH = _path("SESSIONRISK_MODEL_PATH", "models/model.joblib")
 META_PATH = _path("SESSIONRISK_META_PATH", "models/model_meta.json")
+OUTPUT_DIR = _path("SESSIONRISK_OUTPUT_DIR", "output")
+
+# Pause between replayed records, to imitate arrival over time. 0 = as fast as possible.
+REPLAY_DELAY_MS = float(os.environ.get("SESSIONRISK_REPLAY_DELAY_MS", "0"))
