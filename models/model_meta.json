@@ -1,0 +1,44 @@
+{
+  "trained_at": "2026-12-05T08:33:11+00:00",
+  "n_train_rows": 15368,
+  "positive_rate": 0.0420353982300885,
+  "feature_columns": [
+    "utc_hour_of_day",
+    "day_of_week",
+    "n_sensors",
+    "sensor_mean_avg",
+    "sensor_var_avg",
+    "n_permissions",
+    "app_major",
+    "app_minor",
+    "app_patch",
+    "handshake_ms",
+    "retry_count",
+    "sensor_consistency",
+    "session_duration_s",
+    "scan_duration_ms",
+    "visible_network_count",
+    "battery_level",
+    "storage_free_ratio",
+    "ram_used_ratio",
+    "process_count",
+    "step_ratio"
+  ],
+  "cv": {
+    "scheme": "StratifiedGroupKFold(5) by account_id",
+    "HGBC": {
+      "pr_auc_mean": 0.8224547473575526,
+      "pr_auc_std": 0.060600602732874986
+    },
+    "LR": {
+      "pr_auc_mean": 0.9042611835816186,
+      "pr_auc_std": 0.03411765398848001
+    }
+  },
+  "versions": {
+    "python": "3.12.16",
+    "scikit_learn": "1.9.1",
+    "pandas": "3.1.2",
+    "numpy": "2.5.5"
+  }
+}

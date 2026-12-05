@@ -1,6 +1,8 @@
-# Usage: make setup | eda | clean | distclean   (see README "How to run")
+# Usage: make setup | train | serve | replay | stream | clean | distclean   (see README "How to run")
+# HTTP pipeline: open two terminals — `make serve` in one, `make replay` in the other.
+# File worker:   `make stream` runs the full pipeline in a single process (no server needed).
 #
-# Needs only a POSIX shell, make, curl and internet. Python does NOT need to be installed:
+# Needs only a shell, make, curl and internet. Python does NOT need to be installed:
 # `make setup` fetches a pinned uv, which downloads Python $(PYTHON_VERSION) if missing.
 
 PYTHON_VERSION := 3.12
@@ -16,7 +18,7 @@ UV := $(or $(shell command -v uv 2>/dev/null),$(UV_INSTALL_DIR)/uv)
 VENV := .venv
 BIN  := $(VENV)/bin
 
-.PHONY: setup eda clean distclean
+.PHONY: setup train serve replay stream clean distclean
 
 setup: $(VENV)/.installed
 
@@ -32,9 +34,21 @@ $(VENV)/.installed: requirements.txt | $(UV)
 	$(UV) pip install --python $(BIN)/python -r requirements.txt
 	touch $@
 
-# Print the sensor names found in the training data
-eda: setup
-	PYTHONPATH=src $(BIN)/python -m sessionrisk.eda
+# Fit the model and write models/model.joblib + models/model_meta.json
+train: setup
+	PYTHONPATH=src $(BIN)/python -m sessionrisk.train
+
+# Start the HTTP scoring service (keep running in terminal 1)
+serve: setup
+	PYTHONPATH=src $(BIN)/uvicorn sessionrisk.app:app --host 0.0.0.0 --port 8000
+
+# Replay stream_sessions.csv through the running service (run in terminal 2)
+replay: setup
+	PYTHONPATH=src $(BIN)/python -m sessionrisk.replay
+
+# Standalone file worker — scores stream_sessions.csv without a running server
+stream: setup
+	PYTHONPATH=src $(BIN)/python -m sessionrisk.stream
 
 clean:
 	rm -rf output .pytest_cache

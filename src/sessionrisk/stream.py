@@ -1,8 +1,8 @@
 """Replay stream_sessions.csv one record at a time, score each session, write the results.
 
-Run:  make run      (or: PYTHONPATH=src .venv/bin/python -m sessionrisk.stream)
+Run:  PYTHONPATH=src .venv/bin/python -m sessionrisk.stream
 
-Outputs (in OUTPUT_DIR):
+Outputs (in config.OUTPUT_DIR):
   scored_sessions.csv  session_id, risk_score, status, issues
                        status = "ok" or "degraded" (scored, but some field was bad -> NaN)
   rejected.jsonl       records that could not be scored at all, with the reason
