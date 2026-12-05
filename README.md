@@ -56,9 +56,12 @@ Expected output (similar for options A and B):
 Replaying stream_sessions.csv 
   ... 1000 records processed
 Done in Xs: read 4,430 | scored ok N | degraded N | rejected N
-Scores:   output/scored_sessions.csv
-Rejected: output/rejected.jsonl
 ```
+
+Output files written to `output/`:
+
+- `scored_sessions.csv` — one row per scored session with columns: `session_id`, `risk_score`, `status`, `issues`
+- `rejected.jsonl` — one JSON object per rejected record with fields: `line`, `reason`, `record`
 
 Each scored record has one of three statuses:
 
