@@ -16,14 +16,17 @@ NAN = float("nan")
 
 TIME_COLUMNS = ["utc_hour_of_day", "day_of_week"]
 
-# derived from: make eda (get_sensor_names() over sessions_train.csv)
+# derived from: PYTHONPATH=src .venv/bin/python -m sessionrisk.eda
 SENSOR_NAMES = ["accel", "baro", "grav", "gyro", "light", "mag", "prox", "rot"]
 SENSOR_COLUMNS = (
-    [f"sensor_{s}_mean" for s in SENSOR_NAMES]
-    + [f"sensor_{s}_var" for s in SENSOR_NAMES]
-    + [f"sensor_{s}_present" for s in SENSOR_NAMES]
-    + ["n_sensors", "sensor_mean_avg", "sensor_var_avg"]
-)
+    # Per-sensor mean, var, present dropped: univariate PR-AUC and LR coefficients showed
+    # no additional signal beyond the aggregates below. To verify, uncomment and re-run
+    # PYTHONPATH=src .venv/bin/python -m sessionrisk.feature_selection or make train.
+    # [f"sensor_{s}_mean" for s in SENSOR_NAMES]
+    # + [f"sensor_{s}_var" for s in SENSOR_NAMES]
+    # + [f"sensor_{s}_present" for s in SENSOR_NAMES]
+    # +
+    ["n_sensors", "sensor_mean_avg", "sensor_var_avg"])
 
 PERMISSION_COLUMNS = ["n_permissions"]
 
@@ -35,10 +38,11 @@ NUMERIC_COLUMNS = [
     "handshake_ms", "retry_count", "sensor_consistency", "session_duration_s",
     "scan_duration_ms", "visible_network_count", "battery_level",
     "storage_free_ratio", "ram_used_ratio", "process_count", "step_ratio",
-    "hour_of_day", "noise_a", "noise_b", "noise_c"
+#    "hour_of_day", "noise_a", "noise_b", "noise_c" 
+#     dropped: same reason as the per-sensor features above. To verify, uncomment and re-run
 ]
 
-# derived from: make eda (get_categorical_values() over sessions_train.csv). An unseen value -> all zeros + an issue.
+# derived from: PYTHONPATH=src .venv/bin/python -m sessionrisk.eda. An unseen value -> all zeros + an issue.
 CATEGORIES = {
     "connection_type": ["wifi", "cellular", "ethernet", "unknown"],
     "os_family": ["os_a", "os_b", "os_c"],
@@ -49,7 +53,10 @@ CATEGORY_COLUMNS = [f"{col}={val}" for col, vals in CATEGORIES.items() for val i
 
 FEATURE_COLUMNS = (
     TIME_COLUMNS + SENSOR_COLUMNS + PERMISSION_COLUMNS
-    + UA_COLUMNS + NUMERIC_COLUMNS + CATEGORY_COLUMNS
+    + UA_COLUMNS + NUMERIC_COLUMNS 
+#    + CATEGORY_COLUMNS
+    # dropped: same reason as the per-sensor features above. To verify, uncomment lines 57 and 189 and re-run
+    # PYTHONPATH=src .venv/bin/python -m sessionrisk.feature_selection or make train.
 )
 
 
@@ -63,9 +70,9 @@ def _time_features(value, issues: list) -> dict:
     try:
         dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
     except ValueError:
-        issues.append("invalid_event_ts") # malformed iso8601 string"
+        issues.append("invalid_event_ts")
         return out
-    if dt.tzinfo is None:                      # assume UTC if no zone is given
+    if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     dt = dt.astimezone(timezone.utc)
     out["utc_hour_of_day"] = float(dt.hour)    # UTC, not the user's local time
@@ -180,7 +187,7 @@ def featurize_row(rec: dict):
     feats.update(_permission_features(rec.get("granted_permissions")))
     feats.update(_ua_features(rec.get("client_ua"), issues))
     feats.update(_sensor_features(rec.get("sensor_payload"), issues))
-    feats.update(_category_features(rec, issues))
+#    feats.update(_category_features(rec, issues))
     return feats, issues
 
 
