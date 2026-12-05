@@ -46,7 +46,7 @@ make replay
 # → output/rejected.jsonl
 ```
 
-Override the service URL with `SESSIONRISK_SERVICE_URL=http://host:port make replay`.
+(Optional) Override the service URL with `SESSIONRISK_SERVICE_URL=http://host:port make replay`.
 
 ---
 
