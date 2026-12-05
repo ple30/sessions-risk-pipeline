@@ -1,0 +1,167 @@
+# Session Risk Pipeline
+
+Trains a model to flag suspicious sessions and serves risk score for each session through a stream pipeline.
+
+**Python 3.12. Prerequisites: `make`, `curl`, internet access. Nothing else needs to be installed — `make setup` fetches its own Python.**
+
+---
+
+## How to run
+
+```bash
+# 1. Create the virtualenv and install pinned dependencies
+make setup
+
+# (Optional) Retrain from scratch — a trained model artifact is already committed
+make train
+```
+
+There are two ways to run the pipeline. Both read `stream_sessions.csv` and produce the same output files.
+
+---
+
+**Option A — File worker** (`make stream`)
+
+Scores sessions in a single process by reading the CSV directly. No server needed.
+
+```bash
+make stream
+# → output/scored_sessions.csv   (session_id, risk_score, status, issues)
+# → output/rejected.jsonl        (unscoreable records with reason)
+```
+
+---
+
+**Option B — HTTP service** (`make serve` + `make replay`)
+
+A FastAPI service loads the model and exposes `POST /score`. A separate replay client reads the CSV and sends each record over HTTP. This is closer to how this would run in production when sessions arrive continuously as a stream instead of a CSV.
+
+```bash
+# Terminal 1 — start the scoring service (stays running)
+make serve
+
+# Terminal 2 — replay stream_sessions.csv through the service
+make replay
+# → output/scored_sessions.csv
+# → output/rejected.jsonl
+```
+
+Override the service URL with `SESSIONRISK_SERVICE_URL=http://host:port make replay`.
+
+---
+
+Expected output (similar for options A and B):
+
+```
+Replaying stream_sessions.csv 
+  ... 1000 records processed
+Done in Xs: read 4,430 | scored ok N | degraded N | rejected N
+Scores:   output/scored_sessions.csv
+Rejected: output/rejected.jsonl
+```
+
+Each scored record has one of three statuses:
+
+- **ok** — clean record, all fields parsed successfully.
+- **degraded** — record had at least one bad field (e.g missing values, truncated JSON payload). The bad field becomes `NaN` and is imputed with the training-set median before scoring. The record still gets a risk score, but the `issues` column in `scored_sessions.csv` lists what was wrong.
+- **rejected** — record could not be scored at all (e.g. missing `session_id`, wrong number of columns, malformed CSV line). Written to `rejected.jsonl` with a reason. The stream continues.
+
+---
+
+## The model
+
+### Feature engineering
+
+| Raw column | What was extracted | Why |
+|---|---|---|
+| `event_ts` | UTC hour of day, day of week | The raw ISO 8601 string cannot be fed to a model directly. Date, month and year are excluded because they are largely consistent across the dataset and carry no known fraud signal |
+| `sensor_payload` | n\_sensors, mean of sensor means, mean of sensor variances | Per-sensor features were initially included and then dropped after feature selection process and Wald tests. Found that aggregates carry more signals than per-sensor features. See `src/sessionrisk/features.py` for more details to verify this. |
+| `granted_permissions` | Count of permissions | Rather than one-hot encoding individual permissions, only the count is used because inspection of the training data showed that the total number of permissions is what correlates with risk, not which specific permissions are held |
+| `client_ua` | App major/minor/patch version | OS family and `app_build_channel` are already captured by other columns. Only useful information left is the app version. Outdated versions can contribute to compromised sessions |
+
+Three categorical columns (`connection_type`, `os_family`, `app_build_channel`) were initially included and then dropped after Wald tests and likelihood-ratio tests showed no additional signal beyond the existing features. See `src/sessionrisk/features.py` lines 57-59 to reproduce this result.
+
+### Evaluation
+
+Metric: **PR-AUC** (area under the precision–recall curve). With 4.2% positives, there is class imbalance so accuracy and ROC-AUC are dominated by the majority class and would look good even on a classifier that flags nothing. PR-AUC measures how well the model ranks the actual positives.
+
+Validation scheme: **StratifiedGroupKFold(5) by `account_id`**. Splitting by account prevents the same account appearing in both train and validation folds, which mirrors the streaming scenario as `stream_sessions.csv` contains different accounts from the training set, so held-out folds and the stream are both unseen-account evaluations.
+
+| Model | CV PR-AUC (mean ± std) | Random baseline |
+|---|---|---|
+| Logistic Regression | **0.904 ± 0.034** | 0.042 |
+| HistGradientBoosting | 0.822 ± 0.061 | 0.042 |
+
+Logistic Regression outperforms the ensemble and has lower variance across folds, this is likely because the signal is predominantly linear given the engineered features. The final model is LR trained on the full training set.
+
+### Expected performance on unseen data
+
+CV PR-AUC of **0.904 ± 0.034** on validation folds. Because validation folds contain entirely unseen accounts, this estimate already reflects the same condition as the stream so we expect similar performance. The low std suggests the estimate is stable across folds.
+
+Overfitting is checked by comparing training and validation PR-AUC within each fold (`make train` prints both). The gaps across the 5 folds for LR were: **+0.011, +0.069, +0.040, +0.055, -0.048**. All are small which indicates no expected overfitting on the stream as L1 regularisation is doing its job.
+
+
+### Least confident about
+
+- **`client_ua` parser** The regex was written to cover three observed formats in the training data. If there is a new format in the stream that does not match this, we cannot get the app version. Since app version is a significant feature (based on Wald test), missing it degrades predictive power.
+- **NaN imputation using the training-set median.** When a field is missing or invalid at inference time, it is replaced with the median computed during training. When the stream population differs from training, this imputed value could be systematically wrong.
+
+- **HTTP service throughput** The FastAPI service scores one record per request synchronously. This is sufficient for the current volume but would become a bottleneck at higher throughput. Alternatively, we can use Kafka in such cases.
+- **`hour_of_day` column in the raw data.** The dataset contains a pre-computed `hour_of_day` column that does not match `utc_hour_of_day` derived from `event_ts`. Inspection shows the gap between the two is neither consistent within accounts nor correlated with any fixed timezone offset. It was excluded alongside `noise_*` after feature selection found no signal.
+- **`noise_a`, `noise_b`, `noise_c` columns.** These columns appear in the data with no documentation. They were excluded from the model after feature selection showed no signal, but their meaning is unknown.
+---
+
+## The pipeline
+
+### Architecture
+
+```
+stream_sessions.csv
+        │
+        ▼
+  iter_records()          ← yields one dict per row; CSV errors yielded, not raised
+        │
+        ├─ bad CSV line ──────────────────────────► rejected.jsonl
+        │
+        ▼
+  score_record()
+        │
+        ├─ missing session_id / column count wrong ► rejected.jsonl
+        │
+        ├─ bad field value ──► NaN feature, status = "degraded"
+        │                                           ┐
+        ▼                                           │
+  model.predict_proba()                             │
+        │                                           │
+        ▼                                           │
+  scored_sessions.csv ◄───────────────────────────-┘
+```
+
+Single-process file worker (`make stream`). Alternatively, an HTTP service (`make serve`) exposes `POST /score` so the stream can be replayed through it from a separate process or machine.
+
+### Design rationale
+
+A file-based worker was chosen because it can be reproduced on any machine without infrastructure dependencies, and the volume (4,430 records) fits comfortably in a single process. The HTTP path (`app.py` + `replay.py`) is included as a closer analogue to a production deployment without requiring a message broker.
+
+**What was traded away:** no persistent queue, no consumer-group semantics, no horizontal scaling, no backpressure. If the service is restarted mid-stream, replay must start from the beginning.
+
+**At 100x volume or in production:** a Kafka topic per session source, with a consumer group running `score_record` workers and committing offsets only after a successful write. The scoring service is stateless (model loaded once at startup) and scales horizontally behind a load balancer.
+
+### Model artifact
+
+`models/model.joblib` and `models/model_meta.json` are committed to the repository. `stream.py` loads them at startup and validates that the feature list in `model_meta.json` matches the feature list in `features.py` — a version mismatch exits immediately rather than scoring silently with wrong features.
+
+### Failure behaviour
+
+| Failure | Behaviour |
+|---|---|
+| Malformed CSV line | Written to `rejected.jsonl` with reason; stream continues |
+| Missing `session_id` | Rejected; stream continues |
+| Bad field value (text for number, truncated JSON) | NaN feature; record scored and flagged `degraded` |
+| Model file missing or corrupt | Fatal exit at startup (exit 2) with hint to run `make train` |
+| Feature list mismatch (model vs code) | Fatal exit at startup |
+| Unexpected exception during scoring | Rejected with error details; stream continues |
+
+### Before this runs in production
+
+[TODO: fill in — e.g. replace file polling with a real queue, add model versioning / hot-reload, write metrics (throughput, rejection rate, score distribution) to an observability sink, threshold calibration on a held-out set, online drift detection]

@@ -118,10 +118,11 @@ def main() -> None:
         print(f"\n{name}")
         for fold, (tr, va) in enumerate(cv.split(X, y, groups), 1):
             model = factory().fit(X.iloc[tr], y[tr])
-            p = model.predict_proba(X.iloc[va])[:, 1]
-            pr.append(average_precision_score(y[va], p))
-            print(f"  fold {fold}: PR-AUC {pr[-1]:.3f} | val positives {y[va].sum()}")
-        print(f"  PR-AUC  {np.mean(pr):.3f} +/- {np.std(pr):.3f}   (random baseline = {y.mean():.3f})")
+            pr_tr = average_precision_score(y[tr], model.predict_proba(X.iloc[tr])[:, 1])
+            pr_va = average_precision_score(y[va], model.predict_proba(X.iloc[va])[:, 1])
+            pr.append(pr_va)
+            print(f"  fold {fold}: train {pr_tr:.3f} | val {pr_va:.3f} | gap {pr_tr - pr_va:+.3f} | val positives {y[va].sum()}")
+        print(f"  val PR-AUC  {np.mean(pr):.3f} +/- {np.std(pr):.3f}   (random baseline = {y.mean():.3f})")
         cv_results[name] = {"pr": pr}
         
 
