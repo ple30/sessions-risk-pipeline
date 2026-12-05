@@ -26,7 +26,7 @@ Scores sessions in a single process by reading the CSV directly. No server neede
 
 ```bash
 make stream
-# → output/scored_sessions.csv   (session_id, risk_score, status, issues)
+# → output/scored_sessions.csv   
 # → output/rejected.jsonl        (unscoreable records with reason)
 ```
 
@@ -88,7 +88,7 @@ Three categorical columns (`connection_type`, `os_family`, `app_build_channel`) 
 
 Metric: **PR-AUC** (area under the precision–recall curve). With 4.2% positives, there is class imbalance so accuracy and ROC-AUC are dominated by the majority class and would look good even on a classifier that flags nothing. PR-AUC measures how well the model ranks the actual positives.
 
-Validation scheme: **StratifiedGroupKFold(5) by `account_id`**. Splitting by account prevents the same account appearing in both train and validation folds, which mirrors the streaming scenario as `stream_sessions.csv` contains different accounts from the training set, so held-out folds and the stream are both unseen-account evaluations.
+Validation scheme: **StratifiedGroupKFold(5) by `account_id`**. Splitting by account prevents the same account appearing in both train and validation folds, which mirrors the streaming scenario as `stream_sessions.csv` contains different accounts from the training set.
 
 | Model | CV PR-AUC (mean ± std) | Random baseline |
 |---|---|---|
@@ -140,19 +140,19 @@ stream_sessions.csv
   scored_sessions.csv ◄───────────────────────────-┘
 ```
 
-Single-process file worker (`make stream`). Alternatively, an HTTP service (`make serve`) exposes `POST /score` so the stream can be replayed through it from a separate process or machine.
+Single-process file worker (`make stream`). Alternatively, an HTTP service (`make serve`) exposes `POST /score` so the stream can be replayed (`make replay`) through it from a separate process or machine.
 
 ### Design rationale
 
-A file-based worker was chosen because it can be reproduced on any machine without infrastructure dependencies, and the volume (4,430 records) fits comfortably in a single process. The HTTP path (`app.py` + `replay.py`) is included as a closer analogue to a production deployment without requiring a message broker.
+A file-based approach was chosen because it is sufficient for this assignment where the stream is in a CSV and the volume (4,430 records) fits comfortably in a single process. The HTTP path (`app.py` + `replay.py`) is included as a closer analogue to a production deployment.
 
-**What was traded away:** no persistent queue, no consumer-group semantics, no horizontal scaling, no backpressure. If the service is restarted mid-stream, replay must start from the beginning.
+**Trade-offs:** no persistent queue, no consumer-group semantics, no horizontal scaling, no backpressure. If the service (`make stream` or `make serve`) crash halfway through, replay must start from the beginning.
 
 **At 100x volume or in production:** a Kafka topic per session source, with a consumer group running `score_record` workers and committing offsets only after a successful write. The scoring service is stateless (model loaded once at startup) and scales horizontally behind a load balancer.
 
 ### Model artifact
 
-`models/model.joblib` and `models/model_meta.json` are committed to the repository. `stream.py` loads them at startup and validates that the feature list in `model_meta.json` matches the feature list in `features.py` — a version mismatch exits immediately rather than scoring silently with wrong features.
+`models/model.joblib` and `models/model_meta.json` are committed to the repository. `make stream` loads them at startup and validates that the feature list in `model_meta.json` matches the feature list in `features.py`, if not trigger exits immediately.
 
 ### Failure behaviour
 
@@ -162,9 +162,17 @@ A file-based worker was chosen because it can be reproduced on any machine witho
 | Missing `session_id` | Rejected; stream continues |
 | Bad field value (text for number, truncated JSON) | NaN feature; record scored and flagged `degraded` |
 | Model file missing or corrupt | Fatal exit at startup (exit 2) with hint to run `make train` |
-| Feature list mismatch (model vs code) | Fatal exit at startup |
+| Feature list mismatch (model vs code) | Fatal exit at startup, should rerun `make train`|
 | Unexpected exception during scoring | Rejected with error details; stream continues |
 
 ### Before this runs in production
 
-[TODO: fill in — e.g. replace file polling with a real queue, add model versioning / hot-reload, write metrics (throughput, rejection rate, score distribution) to an observability sink, threshold calibration on a held-out set, online drift detection]
+
+- **Fixed training data.** The model is trained on a fixed training dataset. If the population of sessions shifts over time (new device types, new OS versions), model performance degrades. In production, the score distribution and feature distributions should be monitored over time, and a retraining trigger should be put in place when drift is detected.
+
+- **Replace file replay with a real queue.** The current pipeline reads a static CSV. In production, sessions arrive continuously and need to be published to a durable queue (e.g. Kafka) so records are not lost if the scorer is temporarily down, and so multiple workers can consume in parallel.
+
+- **Model versioning and hot-reload.** The model artifact is currently loaded once at startup and baked into the deployment. In production, models are retrained periodically as new labelled data arrives. The service needs a way to load a new model version without downtime.
+
+- **Observability.** There is currently no instrumentation. At minimum, production needs: throughput (records/sec), rejection rate, degraded rate, score distribution over time, and latency per record. These should be monitored with alerts, for example a sudden spike in rejection rate likely means an upstream data format change.
+
