@@ -2,7 +2,7 @@
 
 Trains a model to flag suspicious sessions and serves risk score for each session through a stream pipeline.
 
-**Python 3.12. Prerequisites: `make`, `curl`, internet access. Nothing else needs to be installed — `make setup` fetches its own Python. On Windows, run inside WSL.**
+**Python 3.12. Prerequisites: `make`, `curl`, internet access. Nothing else needs to be installed — `make setup` fetches its own Python. On Windows, run inside a Linux environment such as WSL.**
 
 ---
 
