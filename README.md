@@ -181,3 +181,14 @@ A file-based approach was chosen because it is sufficient for this assignment wh
 
 - **Observability.** There is currently no instrumentation. At minimum, production needs: throughput (records/sec), rejection rate, degraded rate, score distribution over time, and latency per record. These should be monitored with alerts, for example a sudden spike in rejection rate likely means an upstream data format change.
 
+---
+
+## Cleanup
+
+```bash
+# Remove output files and Python caches (keeps the virtualenv)
+make clean
+
+# Remove everything including the virtualenv (re-run `make setup` to restore)
+make distclean
+```
