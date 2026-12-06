@@ -55,7 +55,7 @@ FEATURE_COLUMNS = (
     TIME_COLUMNS + SENSOR_COLUMNS + PERMISSION_COLUMNS
     + UA_COLUMNS + NUMERIC_COLUMNS 
 #    + CATEGORY_COLUMNS
-    # dropped: same reason as the per-sensor features above. To verify, uncomment lines 57 and 189 and re-run
+    # dropped: same reason as the per-sensor features above. To verify, uncomment lines 57 and 190 and re-run
     # PYTHONPATH=src .venv/bin/python -m sessionrisk.feature_selection or make train.
 )
 
@@ -188,7 +188,7 @@ def featurize_row(rec: dict):
     feats.update(_ua_features(rec.get("client_ua"), issues))
     feats.update(_sensor_features(rec.get("sensor_payload"), issues))
 #    feats.update(_category_features(rec, issues))
-    return feats, issues
+    return {c: feats[c] for c in FEATURE_COLUMNS}, issues
 
 
 def featurize_frame(df: pd.DataFrame):

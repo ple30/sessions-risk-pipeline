@@ -18,7 +18,7 @@ UV := $(or $(shell command -v uv 2>/dev/null),$(UV_INSTALL_DIR)/uv)
 VENV := .venv
 BIN  := $(VENV)/bin
 
-.PHONY: setup train serve replay stream clean distclean
+.PHONY: setup train serve replay stream test clean distclean
 
 setup: $(VENV)/.installed
 
@@ -49,6 +49,9 @@ replay: setup
 # Standalone file worker — scores stream_sessions.csv without a running server
 stream: setup
 	PYTHONPATH=src $(BIN)/python -m sessionrisk.stream
+
+test: setup
+	PYTHONPATH=src:tests $(BIN)/pytest
 
 clean:
 	rm -rf output .pytest_cache

@@ -191,9 +191,24 @@ A file-based approach was chosen because it is sufficient for this assignment wh
 
 - **Observability.** There is currently no instrumentation. At minimum, production needs: throughput (records/sec), rejection rate, degraded rate, score distribution over time, and latency per record. These should be monitored with alerts, for example a sudden spike in rejection rate likely means an upstream data format change.
 
+- **More tests.** Currently only have unit tests to cover feature engineering and stream fault tolerance. Production CI/CD pipeline would need more tests such as integration tests.
+
 ---
 
-## Cleanup
+## (Optional) Tests
+
+```bash
+make test
+```
+
+Runs 10 unit tests across two files:
+
+- **`tests/test_features.py`** — verifies feature engineering: good records produce the correct features; bad fields degrade to NaN with the right issue flags; all three UA string formats parse to the same version; the batch path produces the same result as the per-row path.
+- **`tests/test_stream.py`** — verifies that bad records (missing session ID, truncated JSON, text-for-number, malformed CSV lines) do not stop the stream and are correctly classified as `degraded` or `rejected`.
+
+---
+
+## (Optional) Cleanup
 
 ```bash
 # Remove output files and Python caches (keeps the virtualenv)
