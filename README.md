@@ -83,24 +83,34 @@ Each scored record has one of three statuses:
 | Raw column | What was extracted | Why |
 |---|---|---|
 | `event_ts` | UTC hour of day, day of week | The raw ISO 8601 string cannot be fed to a model directly. Date, month and year are excluded because they are largely consistent across the dataset and carry no known fraud signal |
-| `sensor_payload` | n\_sensors, mean of sensor means, mean of sensor variances | Per-sensor features were initially included and then dropped after feature selection process and Wald tests. Found that aggregates carry more signals than per-sensor features. See `src/sessionrisk/features.py` for more details to verify this. |
+| `sensor_payload` | n\_sensors, mean of sensor means, mean of sensor variances | Per-sensor features were initially included and then dropped after feature selection process. Found that aggregates carry more signals than per-sensor features. See `src/sessionrisk/features.py` for more details to verify this. |
 | `granted_permissions` | Count of permissions | Rather than one-hot encoding individual permissions, only the count is used because inspection of the training data showed that the total number of permissions is what correlates with risk, not which specific permissions are held |
 | `client_ua` | App major/minor/patch version | OS family and `app_build_channel` are already captured by other columns. Only useful information left is the app version. Outdated versions can contribute to compromised sessions |
 
-Three categorical columns (`connection_type`, `os_family`, `app_build_channel`) were initially included and then dropped after Wald tests and likelihood-ratio tests showed no additional signal beyond the existing features. See `src/sessionrisk/features.py` lines 57-59 to reproduce this result.
+**Feature selection** was a two-step process:
+
+1. **Univariate PR-AUC screening**: each candidate feature was scored individually against the label. Features with univariate PR-AUC close to the 0.042 random baseline were flagged for removal. This flagged per-sensor means and variances, the three categorical columns, and `hour_of_day` / `noise_*`.
+2. **Wald tests, likelihood-ratio tests (LRT), and permutation importance**: Wald tests and LRT after fitting Logistic Regression and permutation importance from HGBC confirmed the flagged features are non-significant and were dropped.
+
+Run `make train` to see the final test results for the retained features.
+
+**Note on interaction effects.** Both univariate screening and Wald tests assess features in isolation or under a linear model. A feature that appears weak on its own may carry signal in combination with another (e.g. a `retry_count × handshake_ms` product term). Tree model (HGBC) handles interactions but the permutation importance may not fully reflect which interactions generalise. This is a known gap in the feature selection process.
 
 ### Evaluation
 
-Metric: **PR-AUC** (area under the precision–recall curve). With 4.2% positives, there is class imbalance so accuracy and ROC-AUC are dominated by the majority class and would look good even on a classifier that flags nothing. PR-AUC measures how well the model ranks the actual positives.
+Two metrics are reported:
+
+- **PR-AUC**: summary of the precision–recall tradeoff. With 4.2% positives, accuracy and ROC-AUC are dominated by the majority class; PR-AUC measures how well the model ranks the actual positives regardless of where the threshold is set.
+- **Precision @ 80% recall (P@R80)**: the precision achieved when the threshold is set low enough to catch 80% of suspicious sessions. Directly answers the business question: "of every 10 sessions we flag, how many are actually suspicious?" 
 
 Validation scheme: **StratifiedGroupKFold(5) by `account_id`**. Splitting by account prevents the same account appearing in both train and validation folds, which mirrors the streaming scenario as `stream_sessions.csv` contains different accounts from the training set.
 
-| Model | CV PR-AUC (mean ± std) | Random baseline |
-|---|---|---|
-| Logistic Regression | **0.904 ± 0.034** | 0.042 |
-| HistGradientBoosting | 0.822 ± 0.061 | 0.042 |
+| Model | CV PR-AUC (mean ± std) | CV P@R80 (mean ± std) | Random baseline |
+|---|---|---|---|
+| Logistic Regression | **0.904 ± 0.034** | **P@R80 0.876 ± 0.065** | 0.042 |
+| HistGradientBoosting | 0.822 ± 0.061 | 0.747 ± 0.113 | 0.042 |
 
-Logistic Regression outperforms the ensemble and has lower variance across folds, this is likely because the signal is predominantly linear given the engineered features. The final model is LR trained on the full training set.
+Logistic Regression is simpler and outperforms the ensemble and has lower variance across folds, this is likely because the signal is predominantly linear given the engineered features. The final model is LR trained on the full training set.
 
 ### Expected performance on unseen data
 

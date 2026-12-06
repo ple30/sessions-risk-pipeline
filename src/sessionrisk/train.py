@@ -20,7 +20,7 @@ from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.impute import SimpleImputer
 from sklearn.inspection import permutation_importance
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import average_precision_score
+from sklearn.metrics import average_precision_score, precision_recall_curve
 from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
@@ -116,13 +116,20 @@ def main() -> None:
     for name, factory in candidates.items():
         pr = []
         print(f"\n{name}")
+        p80s = []
         for fold, (tr, va) in enumerate(cv.split(X, y, groups), 1):
             model = factory().fit(X.iloc[tr], y[tr])
+            p_va = model.predict_proba(X.iloc[va])[:, 1]
             pr_tr = average_precision_score(y[tr], model.predict_proba(X.iloc[tr])[:, 1])
-            pr_va = average_precision_score(y[va], model.predict_proba(X.iloc[va])[:, 1])
+            pr_va = average_precision_score(y[va], p_va)
             pr.append(pr_va)
-            print(f"  fold {fold}: train {pr_tr:.3f} | val {pr_va:.3f} | gap {pr_tr - pr_va:+.3f} | val positives {y[va].sum()}")
-        print(f"  val PR-AUC  {np.mean(pr):.3f} +/- {np.std(pr):.3f}   (random baseline = {y.mean():.3f})")
+            prec, rec, _ = precision_recall_curve(y[va], p_va)
+            # prec/rec are ordered high-to-low recall; find first point where recall <= 0.8
+            idx = np.searchsorted(-rec, -0.8)
+            p80 = float(prec[idx]) if idx < len(prec) else float("nan")
+            p80s.append(p80)
+            print(f"  fold {fold}: train {pr_tr:.3f} | val {pr_va:.3f} | gap {pr_tr - pr_va:+.3f} | P@R80 {p80:.3f} | val positives {y[va].sum()}")
+        print(f"  val PR-AUC  {np.mean(pr):.3f} +/- {np.std(pr):.3f}   P@R80 {np.nanmean(p80s):.3f} +/- {np.nanstd(p80s):.3f}   (random baseline = {y.mean():.3f})")
         cv_results[name] = {"pr": pr}
         
 
